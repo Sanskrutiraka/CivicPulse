@@ -1,0 +1,205 @@
+{
+  "info": {
+    "name": "CivicPulse+ API Collection",
+    "description": "Complete API testing collection for CivicPulse+ Grievance Resolution Platform",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {"key": "gateway_url", "value": "http://localhost:8080"},
+    {"key": "user_service_url", "value": "http://localhost:8081"},
+    {"key": "grievance_service_url", "value": "http://localhost:8082"},
+    {"key": "ai_service_url", "value": "http://localhost:8090"},
+    {"key": "access_token", "value": ""},
+    {"key": "citizen_token", "value": ""},
+    {"key": "officer_token", "value": ""},
+    {"key": "admin_token", "value": ""}
+  ],
+  "item": [
+    {
+      "name": "1. Auth - Register Citizen",
+      "request": {
+        "method": "POST",
+        "url": "{{user_service_url}}/api/auth/register",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"Rahul Sharma\",\n  \"email\": \"rahul@example.com\",\n  \"password\": \"password123\",\n  \"phone\": \"+919876543210\"\n}"
+        }
+      }
+    },
+    {
+      "name": "2. Auth - Login Citizen",
+      "request": {
+        "method": "POST",
+        "url": "{{user_service_url}}/api/auth/login",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"rahul@example.com\",\n  \"password\": \"password123\"\n}"
+        }
+      }
+    },
+    {
+      "name": "3. Auth - Register Officer",
+      "request": {
+        "method": "POST",
+        "url": "{{user_service_url}}/api/auth/register",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"Inspector Patel\",\n  \"email\": \"officer@example.com\",\n  \"password\": \"officer123\",\n  \"phone\": \"+919876543211\"\n}"
+        }
+      }
+    },
+    {
+      "name": "4. Auth - Register Admin",
+      "request": {
+        "method": "POST",
+        "url": "{{user_service_url}}/api/auth/register",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"Admin User\",\n  \"email\": \"admin@example.com\",\n  \"password\": \"admin12345\",\n  \"phone\": \"+919876543212\"\n}"
+        }
+      }
+    },
+    {
+      "name": "5. Get Current User",
+      "request": {
+        "method": "GET",
+        "url": "{{user_service_url}}/api/users/me",
+        "header": [{"key": "Authorization", "value": "Bearer {{citizen_token}}"}]
+      }
+    },
+    {
+      "name": "6. Submit Grievance - Road Pothole",
+      "request": {
+        "method": "POST",
+        "url": "{{grievance_service_url}}/api/grievances",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{citizen_token}}"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Massive pothole on MG Road causing accidents\",\n  \"description\": \"There is a massive pothole on MG Road near the junction of Brigade Road. Multiple vehicles have been damaged and two accidents have occurred in the past week. The pothole is approximately 3 feet wide and 1 foot deep. This is extremely dangerous, especially at night when visibility is poor. Please fix this immediately as it is a life-threatening hazard for commuters.\"\n}"
+        }
+      }
+    },
+    {
+      "name": "7. Submit Grievance - Water Supply",
+      "request": {
+        "method": "POST",
+        "url": "{{grievance_service_url}}/api/grievances",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{citizen_token}}"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"No water supply for 5 days in Koramangala\",\n  \"description\": \"Our entire area in Koramangala 4th Block has had no water supply for the past 5 days. We have complained multiple times to the local BWSSB office but no action has been taken. Families with children and elderly people are suffering. We are forced to buy tanker water at exorbitant prices. This is unacceptable and we demand immediate restoration of water supply.\"\n}"
+        }
+      }
+    },
+    {
+      "name": "8. Submit Grievance - Corruption",
+      "request": {
+        "method": "POST",
+        "url": "{{grievance_service_url}}/api/grievances",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{citizen_token}}"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Government officer demanding bribe for building permit\",\n  \"description\": \"A government officer at the BBMP South Zone office is demanding Rs. 50,000 bribe for approving a legitimate building permit. I have all the required documents and have paid all legal fees. The officer has been delaying the approval for months and explicitly asked for money. I have recorded evidence of this conversation. This corruption must be investigated immediately.\"\n}"
+        }
+      }
+    },
+    {
+      "name": "9. Get My Grievances",
+      "request": {
+        "method": "GET",
+        "url": "{{grievance_service_url}}/api/grievances",
+        "header": [{"key": "Authorization", "value": "Bearer {{citizen_token}}"}]
+      }
+    },
+    {
+      "name": "10. Get Review Queue (Officer)",
+      "request": {
+        "method": "GET",
+        "url": "{{grievance_service_url}}/api/grievances/review-queue",
+        "header": [{"key": "Authorization", "value": "Bearer {{officer_token}}"}]
+      }
+    },
+    {
+      "name": "11. Override AI Decision (Officer)",
+      "request": {
+        "method": "PUT",
+        "url": "{{grievance_service_url}}/api/grievances/{grievance_id}/ai-override",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{officer_token}}"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correctedCategory\": \"Public Safety\",\n  \"correctedPriority\": \"CRITICAL\",\n  \"justification\": \"This complaint involves multiple accidents and immediate safety hazard. AI categorized as Roads but the safety aspect makes it more urgent and should be treated as Public Safety.\"\n}"
+        }
+      }
+    },
+    {
+      "name": "12. Get Departments",
+      "request": {
+        "method": "GET",
+        "url": "{{grievance_service_url}}/api/departments"
+      }
+    },
+    {
+      "name": "13. AI - Classify Complaint",
+      "request": {
+        "method": "POST",
+        "url": "{{ai_service_url}}/api/ai/classify",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Street lights not working in our area\",\n  \"text\": \"All the street lights on 5th Main Road, Jayanagar have been not working for the past 2 weeks. The area is very dark at night making it unsafe for women and children. Multiple complaints have been filed but no action taken.\"\n}"
+        }
+      }
+    },
+    {
+      "name": "14. AI - Predict Priority",
+      "request": {
+        "method": "POST",
+        "url": "{{ai_service_url}}/api/ai/priority",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Gas leak in residential area - EMERGENCY\",\n  \"text\": \"There is a major gas leak in our residential colony. We can smell gas strongly and children are feeling dizzy. This is a life-threatening emergency! Please send help immediately!\",\n  \"category\": \"Public Safety\"\n}"
+        }
+      }
+    },
+    {
+      "name": "15. AI - Health Check",
+      "request": {
+        "method": "GET",
+        "url": "{{ai_service_url}}/api/ai/health"
+      }
+    },
+    {
+      "name": "16. Get Analytics Dashboard",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:8085/api/analytics/dashboard",
+        "header": [{"key": "Authorization", "value": "Bearer {{admin_token}}"}]
+      }
+    },
+    {
+      "name": "17. Get Audit Logs",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:8084/api/audit/logs",
+        "header": [{"key": "Authorization", "value": "Bearer {{admin_token}}"}]
+      }
+    }
+  ]
+}
