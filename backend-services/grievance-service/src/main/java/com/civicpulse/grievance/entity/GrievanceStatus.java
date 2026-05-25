@@ -9,5 +9,7 @@ public enum GrievanceStatus {
     ESCALATED,
     RESOLVED,
     REOPENED,
+    REJECTED,
     CLOSED
 }
+

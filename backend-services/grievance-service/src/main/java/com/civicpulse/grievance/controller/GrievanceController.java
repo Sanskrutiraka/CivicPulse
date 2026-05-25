@@ -44,14 +44,23 @@ public class GrievanceController {
         } else if (role.equals("ROLE_OFFICER")) {
             return ResponseEntity.ok(grievanceService.getOfficerGrievances(auth.getName(), pageable));
         } else {
-            // ADMIN sees all — handled via pageable query
-            return ResponseEntity.ok(grievanceService.getCitizenGrievances(auth.getName(), pageable));
+            // ADMIN sees all — corrected to call getAllGrievances
+            return ResponseEntity.ok(grievanceService.getAllGrievances(pageable));
         }
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<GrievanceResponse> getGrievanceById(@PathVariable UUID id) {
-        return ResponseEntity.ok(grievanceService.getGrievanceById(id));
+    public ResponseEntity<GrievanceResponse> getGrievanceById(
+            @PathVariable UUID id,
+            Authentication auth) {
+        String userRole = auth.getAuthorities().iterator().next().getAuthority().replace("ROLE_", "");
+        return ResponseEntity.ok(grievanceService.getGrievanceById(id, auth.getName(), userRole));
+    }
+
+    @GetMapping("/{id}/history")
+    public ResponseEntity<java.util.List<com.civicpulse.grievance.entity.GrievanceStatusHistory>> getGrievanceHistory(
+            @PathVariable UUID id) {
+        return ResponseEntity.ok(grievanceService.getGrievanceHistory(id));
     }
 
     @PostMapping("/{id}/feedback")
@@ -73,12 +82,13 @@ public class GrievanceController {
     }
 
     @PutMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('OFFICER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CITIZEN', 'OFFICER', 'ADMIN')")
     public ResponseEntity<GrievanceResponse> updateStatus(
             @PathVariable UUID id,
             Authentication auth,
             @Valid @RequestBody UpdateStatusRequest request) {
-        return ResponseEntity.ok(grievanceService.updateStatus(id, auth.getName(), request));
+        String userRole = auth.getAuthorities().iterator().next().getAuthority().replace("ROLE_", "");
+        return ResponseEntity.ok(grievanceService.updateStatus(id, auth.getName(), userRole, request));
     }
 
     @PutMapping("/{id}/assign")
@@ -87,7 +97,8 @@ public class GrievanceController {
             @PathVariable UUID id,
             Authentication auth,
             @Valid @RequestBody AssignRequest request) {
-        return ResponseEntity.ok(grievanceService.assignGrievance(id, auth.getName(), request));
+        String userRole = auth.getAuthorities().iterator().next().getAuthority().replace("ROLE_", "");
+        return ResponseEntity.ok(grievanceService.assignGrievance(id, auth.getName(), userRole, request));
     }
 
     @PutMapping("/{id}/escalate")
@@ -95,7 +106,8 @@ public class GrievanceController {
     public ResponseEntity<GrievanceResponse> escalateGrievance(
             @PathVariable UUID id,
             Authentication auth) {
-        return ResponseEntity.ok(grievanceService.escalateGrievance(id, auth.getName()));
+        String userRole = auth.getAuthorities().iterator().next().getAuthority().replace("ROLE_", "");
+        return ResponseEntity.ok(grievanceService.escalateGrievance(id, auth.getName(), userRole));
     }
 
     @PutMapping("/{id}/ai-override")
@@ -104,6 +116,7 @@ public class GrievanceController {
             @PathVariable UUID id,
             Authentication auth,
             @Valid @RequestBody AiOverrideRequest request) {
-        return ResponseEntity.ok(grievanceService.overrideAiDecision(id, auth.getName(), request));
+        String userRole = auth.getAuthorities().iterator().next().getAuthority().replace("ROLE_", "");
+        return ResponseEntity.ok(grievanceService.overrideAiDecision(id, auth.getName(), userRole, request));
     }
 }

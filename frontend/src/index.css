@@ -70,4 +70,5 @@
   .status-resolved { @apply badge bg-green-500/20 text-green-400; }
   .status-closed { @apply badge bg-gray-500/20 text-gray-400; }
   .status-reopened { @apply badge bg-orange-500/20 text-orange-400; }
+  .status-rejected { @apply badge bg-rose-500/20 text-rose-400 border border-rose-500/30; }
 }

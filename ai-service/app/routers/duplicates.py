@@ -2,7 +2,7 @@ import logging
 from fastapi import APIRouter, HTTPException
 
 from app.schemas.requests import DuplicateRequest
-from app.main import get_models
+from app.shared import get_models
 
 logger = logging.getLogger(__name__)
 

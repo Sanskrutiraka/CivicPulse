@@ -160,6 +160,12 @@ public class UserService {
                 .collect(Collectors.toList());
     }
 
+    public List<UserResponse> getUsersByRole(Role role) {
+        return userRepository.findByRole(role).stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
     private AuthResponse buildAuthResponse(User user) {
         String accessToken = jwtTokenProvider.generateAccessToken(
                 user.getId(), user.getEmail(), user.getRole().name());

@@ -59,4 +59,17 @@ public class UserController {
         List<UserResponse> officers = userService.getOfficersByDepartment(departmentId);
         return ResponseEntity.ok(officers);
     }
+
+    @GetMapping("/officers")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OFFICER')")
+    public ResponseEntity<List<UserResponse>> getAllOfficers() {
+        List<UserResponse> officers = userService.getUsersByRole(com.civicpulse.user.entity.Role.OFFICER);
+        return ResponseEntity.ok(officers);
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<UserResponse> getUserById(@PathVariable UUID id) {
+        UserResponse response = userService.getCurrentUser(id.toString());
+        return ResponseEntity.ok(response);
+    }
 }

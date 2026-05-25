@@ -1,3 +1,4 @@
+from app.shared import models
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
@@ -8,11 +9,11 @@ from app.models.classifier import ClassifierModel
 from app.models.priority_scorer import PriorityScorerModel
 from app.models.duplicate_detector import DuplicateDetectorModel
 
+
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Global model instances
-models = {}
 
 
 @asynccontextmanager

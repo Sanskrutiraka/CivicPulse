@@ -77,15 +77,6 @@ export default function Login() {
             {loading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <>Sign In <ArrowRight size={18} /></>}
           </button>
 
-          {/* Quick login hints */}
-          <div className="pt-4 border-t border-white/5">
-            <p className="text-xs text-white/30 mb-2">Demo accounts:</p>
-            <div className="space-y-1 text-xs text-white/20">
-              <p>Citizen: rahul@test.com / password123</p>
-              <p>Officer: officer@test.com / officer123</p>
-              <p>Admin: admin@test.com / admin12345</p>
-            </div>
-          </div>
         </form>
 
         <p className="text-center text-sm text-white/40 mt-6">

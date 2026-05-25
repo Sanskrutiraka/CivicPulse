@@ -79,7 +79,41 @@ public class GrievanceService {
 
     public GrievanceResponse getGrievanceById(UUID grievanceId) {
         Grievance grievance = findGrievanceOrThrow(grievanceId);
+        checkAndUpdateSlaBreach(grievance);
         return mapToResponse(grievance);
+    }
+
+    public GrievanceResponse getGrievanceById(UUID grievanceId, String userId, String userRole) {
+        Grievance grievance = findGrievanceOrThrow(grievanceId);
+        
+        // Dynamically check and update SLA breach status on retrieval
+        checkAndUpdateSlaBreach(grievance);
+        
+        // RBAC validation
+        if (userRole.equals("CITIZEN")) {
+            if (!grievance.getCitizenId().toString().equals(userId)) {
+                throw new InvalidOperationException("Access denied: You can only view your own complaints");
+            }
+        } else if (userRole.equals("OFFICER")) {
+            boolean isAssigned = grievance.getAssignedOfficerId() != null && grievance.getAssignedOfficerId().toString().equals(userId);
+            boolean isUnassignedReview = grievance.getAssignedOfficerId() == null && (grievance.getStatus() == GrievanceStatus.PENDING_REVIEW || grievance.getRequiresHumanReview());
+            boolean isUnassignedNew = grievance.getAssignedOfficerId() == null && (grievance.getStatus() == GrievanceStatus.SUBMITTED || grievance.getStatus() == GrievanceStatus.AI_PROCESSING);
+            
+            if (!isAssigned && !isUnassignedReview && !isUnassignedNew) {
+                throw new InvalidOperationException("Access denied: You can only view complaints assigned to you or unassigned complaints in the queue");
+            }
+        }
+        
+        return mapToResponse(grievance);
+    }
+
+    public Page<GrievanceResponse> getAllGrievances(Pageable pageable) {
+        return grievanceRepository.findAll(pageable)
+                .map(this::mapToResponse);
+    }
+
+    public List<GrievanceStatusHistory> getGrievanceHistory(UUID grievanceId) {
+        return statusHistoryRepository.findByGrievanceIdOrderByCreatedAtDesc(grievanceId);
     }
 
     @Transactional
@@ -116,8 +150,33 @@ public class GrievanceService {
 
     @Transactional
     public GrievanceResponse updateStatus(UUID grievanceId, String officerId, UpdateStatusRequest request) {
+        return updateStatus(grievanceId, officerId, "OFFICER", request);
+    }
+
+    @Transactional
+    public GrievanceResponse updateStatus(UUID grievanceId, String userId, String userRole, UpdateStatusRequest request) {
         Grievance grievance = findGrievanceOrThrow(grievanceId);
         GrievanceStatus oldStatus = grievance.getStatus();
+
+        // RBAC status transition validations
+        if (oldStatus == GrievanceStatus.REJECTED || oldStatus == GrievanceStatus.CLOSED) {
+            if (request.getStatus() == GrievanceStatus.REOPENED && !userRole.equals("ADMIN")) {
+                throw new InvalidOperationException("Only an Admin can reopen a rejected or closed complaint");
+            }
+        }
+
+        if (userRole.equals("CITIZEN")) {
+            if (!grievance.getCitizenId().toString().equals(userId)) {
+                throw new InvalidOperationException("You can only update the status of your own complaints");
+            }
+            if (request.getStatus() != GrievanceStatus.CLOSED && request.getStatus() != GrievanceStatus.REOPENED) {
+                throw new InvalidOperationException("Citizens are only allowed to CLOSE or REOPEN their complaints");
+            }
+        } else if (userRole.equals("OFFICER")) {
+            if (grievance.getAssignedOfficerId() == null || !grievance.getAssignedOfficerId().toString().equals(userId)) {
+                throw new InvalidOperationException("Officers can only update status for complaints assigned to them");
+            }
+        }
 
         validateStatusTransition(oldStatus, request.getStatus());
 
@@ -125,19 +184,21 @@ public class GrievanceService {
 
         if (request.getStatus() == GrievanceStatus.RESOLVED) {
             grievance.setResolvedAt(LocalDateTime.now());
+        } else if (request.getStatus() == GrievanceStatus.REOPENED) {
+            grievance.setResolvedAt(null);
         }
 
         grievance = grievanceRepository.save(grievance);
 
         recordStatusChange(grievanceId, oldStatus, request.getStatus(),
-                UUID.fromString(officerId), request.getNotes());
+                UUID.fromString(userId), request.getNotes() != null ? request.getNotes() : "Status updated to " + request.getStatus());
 
-        // Publish event
+        // Publish event for status change
         publishEvent("grievance.status-changed", grievanceId.toString(), Map.of(
                 "grievanceId", grievanceId.toString(),
                 "oldStatus", oldStatus.name(),
                 "newStatus", request.getStatus().name(),
-                "officerId", officerId,
+                "officerId", userId,
                 "timestamp", LocalDateTime.now().toString()
         ));
 
@@ -147,7 +208,21 @@ public class GrievanceService {
 
     @Transactional
     public GrievanceResponse assignGrievance(UUID grievanceId, String assignedBy, AssignRequest request) {
+        return assignGrievance(grievanceId, assignedBy, "OFFICER", request);
+    }
+
+    @Transactional
+    public GrievanceResponse assignGrievance(UUID grievanceId, String assignedBy, String userRole, AssignRequest request) {
         Grievance grievance = findGrievanceOrThrow(grievanceId);
+        GrievanceStatus oldStatus = grievance.getStatus();
+
+        // RBAC validation
+        if (userRole.equals("OFFICER")) {
+            boolean isAssignedToCaller = grievance.getAssignedOfficerId() != null && grievance.getAssignedOfficerId().toString().equals(assignedBy);
+            if (grievance.getAssignedOfficerId() != null && !isAssignedToCaller) {
+                throw new InvalidOperationException("Officers can only assign unassigned complaints or reassign their own complaints");
+            }
+        }
 
         grievance.setAssignedOfficerId(request.getOfficerId());
         if (request.getDepartmentId() != null) {
@@ -160,10 +235,18 @@ public class GrievanceService {
         if (grievance.getStatus() == GrievanceStatus.PENDING_REVIEW ||
                 grievance.getStatus() == GrievanceStatus.SUBMITTED ||
                 grievance.getStatus() == GrievanceStatus.AI_PROCESSING) {
-            GrievanceStatus oldStatus = grievance.getStatus();
             grievance.setStatus(GrievanceStatus.ASSIGNED);
             recordStatusChange(grievanceId, oldStatus, GrievanceStatus.ASSIGNED,
                     UUID.fromString(assignedBy), "Assigned to officer");
+            
+            // Publish status-changed event
+            publishEvent("grievance.status-changed", grievanceId.toString(), Map.of(
+                    "grievanceId", grievanceId.toString(),
+                    "oldStatus", oldStatus.name(),
+                    "newStatus", GrievanceStatus.ASSIGNED.name(),
+                    "officerId", assignedBy,
+                    "timestamp", LocalDateTime.now().toString()
+            ));
         }
 
         // If from review queue, mark as reviewed
@@ -187,14 +270,35 @@ public class GrievanceService {
 
     @Transactional
     public GrievanceResponse escalateGrievance(UUID grievanceId, String officerId) {
+        return escalateGrievance(grievanceId, officerId, "OFFICER");
+    }
+
+    @Transactional
+    public GrievanceResponse escalateGrievance(UUID grievanceId, String officerId, String userRole) {
         Grievance grievance = findGrievanceOrThrow(grievanceId);
         GrievanceStatus oldStatus = grievance.getStatus();
+
+        // RBAC validation
+        if (userRole.equals("OFFICER")) {
+            if (grievance.getAssignedOfficerId() == null || !grievance.getAssignedOfficerId().toString().equals(officerId)) {
+                throw new InvalidOperationException("Officers can only escalate complaints assigned to them");
+            }
+        }
 
         grievance.setStatus(GrievanceStatus.ESCALATED);
         grievance = grievanceRepository.save(grievance);
 
         recordStatusChange(grievanceId, oldStatus, GrievanceStatus.ESCALATED,
                 UUID.fromString(officerId), "Escalated by officer");
+
+        // Publish status-changed event
+        publishEvent("grievance.status-changed", grievanceId.toString(), Map.of(
+                "grievanceId", grievanceId.toString(),
+                "oldStatus", oldStatus.name(),
+                "newStatus", GrievanceStatus.ESCALATED.name(),
+                "officerId", officerId,
+                "timestamp", LocalDateTime.now().toString()
+        ));
 
         publishEvent("grievance.escalated", grievanceId.toString(), Map.of(
                 "grievanceId", grievanceId.toString(),
@@ -209,7 +313,21 @@ public class GrievanceService {
 
     @Transactional
     public GrievanceResponse overrideAiDecision(UUID grievanceId, String officerId, AiOverrideRequest request) {
+        return overrideAiDecision(grievanceId, officerId, "OFFICER", request);
+    }
+
+    @Transactional
+    public GrievanceResponse overrideAiDecision(UUID grievanceId, String officerId, String userRole, AiOverrideRequest request) {
         Grievance grievance = findGrievanceOrThrow(grievanceId);
+
+        // RBAC validation
+        if (userRole.equals("OFFICER")) {
+            boolean isAssigned = grievance.getAssignedOfficerId() != null && grievance.getAssignedOfficerId().toString().equals(officerId);
+            boolean isUnassignedReview = grievance.getAssignedOfficerId() == null && (grievance.getStatus() == GrievanceStatus.PENDING_REVIEW || grievance.getRequiresHumanReview());
+            if (!isAssigned && !isUnassignedReview) {
+                throw new InvalidOperationException("Officers can only override AI decisions for complaints assigned to them or unassigned complaints in the review queue");
+            }
+        }
 
         grievance.setIsAiOverridden(true);
         grievance.setOverrideJustification(request.getJustification());
@@ -340,14 +458,16 @@ public class GrievanceService {
 
     private void validateStatusTransition(GrievanceStatus from, GrievanceStatus to) {
         Map<GrievanceStatus, Set<GrievanceStatus>> validTransitions = Map.of(
-                GrievanceStatus.SUBMITTED, Set.of(GrievanceStatus.AI_PROCESSING, GrievanceStatus.ASSIGNED),
-                GrievanceStatus.AI_PROCESSING, Set.of(GrievanceStatus.PENDING_REVIEW, GrievanceStatus.ASSIGNED),
-                GrievanceStatus.PENDING_REVIEW, Set.of(GrievanceStatus.ASSIGNED),
-                GrievanceStatus.ASSIGNED, Set.of(GrievanceStatus.IN_PROGRESS),
-                GrievanceStatus.IN_PROGRESS, Set.of(GrievanceStatus.ESCALATED, GrievanceStatus.RESOLVED),
-                GrievanceStatus.ESCALATED, Set.of(GrievanceStatus.ASSIGNED),
+                GrievanceStatus.SUBMITTED, Set.of(GrievanceStatus.AI_PROCESSING, GrievanceStatus.ASSIGNED, GrievanceStatus.REJECTED),
+                GrievanceStatus.AI_PROCESSING, Set.of(GrievanceStatus.PENDING_REVIEW, GrievanceStatus.ASSIGNED, GrievanceStatus.REJECTED),
+                GrievanceStatus.PENDING_REVIEW, Set.of(GrievanceStatus.ASSIGNED, GrievanceStatus.REJECTED),
+                GrievanceStatus.ASSIGNED, Set.of(GrievanceStatus.IN_PROGRESS, GrievanceStatus.REJECTED),
+                GrievanceStatus.IN_PROGRESS, Set.of(GrievanceStatus.ESCALATED, GrievanceStatus.RESOLVED, GrievanceStatus.REJECTED),
+                GrievanceStatus.ESCALATED, Set.of(GrievanceStatus.ASSIGNED, GrievanceStatus.RESOLVED, GrievanceStatus.REJECTED),
                 GrievanceStatus.RESOLVED, Set.of(GrievanceStatus.REOPENED, GrievanceStatus.CLOSED),
-                GrievanceStatus.REOPENED, Set.of(GrievanceStatus.IN_PROGRESS)
+                GrievanceStatus.REOPENED, Set.of(GrievanceStatus.IN_PROGRESS, GrievanceStatus.ASSIGNED, GrievanceStatus.REJECTED),
+                GrievanceStatus.REJECTED, Set.of(GrievanceStatus.REOPENED),
+                GrievanceStatus.CLOSED, Set.of(GrievanceStatus.REOPENED)
         );
 
         Set<GrievanceStatus> allowed = validTransitions.getOrDefault(from, Set.of());
@@ -355,6 +475,21 @@ public class GrievanceService {
             throw new InvalidOperationException(
                     "Invalid status transition: " + from + " → " + to +
                             ". Allowed: " + allowed);
+        }
+    }
+
+    private void checkAndUpdateSlaBreach(Grievance g) {
+        if (g.getSlaDeadline() != null && g.getSlaDeadline().isBefore(LocalDateTime.now()) && !g.getSlaBreached() && g.getStatus() != GrievanceStatus.RESOLVED && g.getStatus() != GrievanceStatus.CLOSED) {
+            g.setSlaBreached(true);
+            grievanceRepository.save(g);
+            
+            // Publish event
+            publishEvent("grievance.sla-breach", g.getId().toString(), Map.of(
+                    "grievanceId", g.getId().toString(),
+                    "slaDeadline", g.getSlaDeadline().toString(),
+                    "departmentId", g.getDepartment() != null ? g.getDepartment().getId().toString() : "",
+                    "timestamp", LocalDateTime.now().toString()
+            ));
         }
     }
 

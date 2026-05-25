@@ -62,7 +62,6 @@ export default function LandingPage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-32">
         <div className="text-center mb-16">
           <h2 className="text-3xl font-bold text-white mb-4">Enterprise-Grade Features</h2>
-          <p className="text-white/40 max-w-xl mx-auto">Built with microservices architecture, event-driven design, and production-ready security</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {features.map(({ icon: Icon, title, desc }, i) => (
@@ -74,18 +73,6 @@ export default function LandingPage() {
               <p className="text-sm text-white/40 leading-relaxed">{desc}</p>
             </div>
           ))}
-        </div>
-      </section>
-
-      {/* Tech Stack */}
-      <section className="border-t border-white/5 bg-white/[0.02]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-          <h3 className="text-center text-lg font-semibold text-white/30 mb-8">BUILT WITH</h3>
-          <div className="flex flex-wrap items-center justify-center gap-8 text-white/20 text-sm font-medium">
-            {['Spring Boot', 'React', 'FastAPI', 'PostgreSQL', 'Kafka', 'Redis', 'Docker', 'JWT + OAuth2'].map(t => (
-              <div key={t} className="flex items-center gap-2"><CheckCircle size={14} className="text-primary-500/50" />{t}</div>
-            ))}
-          </div>
         </div>
       </section>
     </div>
