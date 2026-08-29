@@ -25,7 +25,34 @@ public class AnalyticsEventConsumer {
     public void handleStatusChanged(Map<String, String> event) {
         log.debug("Analytics: grievance.status-changed");
         String newStatus = event.get("newStatus");
+        
+        if ("RESOLVED".equals(newStatus)) {
+            String submittedAtStr = event.get("submittedAt");
+            String resolvedAtStr = event.get("resolvedAt");
+            String slaBreachedStr = event.get("slaBreached");
+            
+            if (submittedAtStr != null && resolvedAtStr != null && !submittedAtStr.isEmpty() && !resolvedAtStr.isEmpty()) {
+                try {
+                    java.time.LocalDateTime sub = java.time.LocalDateTime.parse(submittedAtStr);
+                    java.time.LocalDateTime res = java.time.LocalDateTime.parse(resolvedAtStr);
+                    long hours = java.time.Duration.between(sub, res).toHours();
+                    event.put("resolutionTimeHours", String.valueOf(hours));
+                } catch (Exception e) {
+                    log.error("Error parsing dates for resolution time: {}", e.getMessage());
+                }
+            }
+            if (slaBreachedStr != null) {
+                event.put("slaMet", String.valueOf(!Boolean.parseBoolean(slaBreachedStr)));
+            }
+        }
+        
         analyticsService.recordEvent(newStatus, event);
+    }
+
+    @KafkaListener(topics = "grievance.category-updated", groupId = "analytics-service")
+    public void handleCategoryUpdated(Map<String, String> event) {
+        log.debug("Analytics: grievance.category-updated");
+        analyticsService.recordEvent("CATEGORY_UPDATED", event);
     }
 
     @KafkaListener(topics = "grievance.escalated", groupId = "analytics-service")

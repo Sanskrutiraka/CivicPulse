@@ -5,9 +5,9 @@ spring:
   application:
     name: user-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/civicpulse_users
-    username: civicpulse
-    password: civicpulse_secret
+    url: ${USER_DB_URL:jdbc:postgresql://localhost:5432/civicpulse_users}
+    username: ${DB_USERNAME:civicpulse}
+    password: ${DB_PASSWORD:change_me_local_db}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -26,9 +26,9 @@ spring:
     bootstrap-servers: localhost:9092
 
 jwt:
-  secret: civicpulse-super-secret-key-that-is-at-least-256-bits-long-for-hs256
-  access-token-expiration: 3600000    # 1 hour
-  refresh-token-expiration: 604800000  # 7 days
+  secret: ${JWT_SECRET:change_me_local_jwt_secret_at_least_32_chars}
+  access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:3600000}    # 1 hour
+  refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:604800000}  # 7 days
 
 management:
   endpoints:

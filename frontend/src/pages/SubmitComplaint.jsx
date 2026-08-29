@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 
 export default function SubmitComplaint() {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ title: '', description: '' });
+  const [form, setForm] = useState({ title: '', description: '', category: '' });
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -70,6 +70,28 @@ export default function SubmitComplaint() {
             maxLength={5000}
           />
           <p className="text-xs text-white/20 mt-1">{form.description.length}/5000 characters</p>
+        </div>
+
+        {/* Category */}
+        <div>
+          <label className="input-label flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3L8 21"/><path d="M16 3l-2 18"/></svg> Category
+          </label>
+          <select
+            className="input-field"
+            value={form.category}
+            onChange={(e) => setForm({ ...form, category: e.target.value })}
+            required
+          >
+            <option value="" disabled>Select a category</option>
+            <option value="Roads & Infrastructure">Roads & Infrastructure</option>
+            <option value="Water Supply & Sanitation">Water Supply & Sanitation</option>
+            <option value="Electricity & Power">Electricity & Power</option>
+            <option value="Garbage & Solid Waste">Garbage & Solid Waste</option>
+            <option value="Public Safety">Public Safety</option>
+            <option value="Public Transport">Public Transport</option>
+            <option value="Other">Other</option>
+          </select>
         </div>
 
         {/* AI Info Box */}

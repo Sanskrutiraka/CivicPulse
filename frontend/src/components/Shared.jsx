@@ -1,6 +1,27 @@
+import { Star } from 'lucide-react';
+
+const STATUS_DESCRIPTIONS = {
+  SUBMITTED: 'Complaint received and awaiting AI processing',
+  AI_PROCESSING: 'AI is analyzing and routing this complaint',
+  PENDING_REVIEW: 'Awaiting human officer review due to low AI confidence',
+  UNDER_REVIEW: 'Awaiting human officer review due to low AI confidence',
+  ASSIGNED: 'Assigned to a department/officer for resolution',
+  IN_PROGRESS: 'Officer is actively working on resolving the issue',
+  ESCALATED: 'Issue escalated to higher authorities',
+  RESOLVED: 'Issue has been marked as resolved by the officer',
+  CLOSED: 'Citizen accepted the resolution and closed the complaint',
+  REOPENED: 'Citizen rejected the resolution and reopened the complaint',
+  REJECTED: 'Complaint rejected as invalid or duplicate',
+};
+
 export function StatusBadge({ status }) {
   const s = status?.toLowerCase().replace(/ /g, '_');
-  return <span className={`status-${s} badge`}>{status?.replace(/_/g, ' ')}</span>;
+  const desc = STATUS_DESCRIPTIONS[status] || '';
+  return (
+    <span className={`status-${s} badge`} title={desc}>
+      {status?.replace(/_/g, ' ')}
+    </span>
+  );
 }
 
 export function PriorityBadge({ priority }) {
@@ -66,6 +87,34 @@ export function EmptyState({ icon: Icon, title, description }) {
       {Icon && <Icon size={48} className="text-white/20 mb-4" />}
       <h3 className="text-lg font-semibold text-white/60">{title}</h3>
       {description && <p className="text-sm text-white/30 mt-1 max-w-md">{description}</p>}
+    </div>
+  );
+}
+
+export function FeedbackStars({ rating, max = 5 }) {
+  return (
+    <div className="flex gap-1">
+      {[...Array(max)].map((_, i) => (
+        <Star
+          key={i}
+          size={14}
+          className={i < rating ? 'text-yellow-400' : 'text-white/20'}
+          fill={i < rating ? 'currentColor' : 'none'}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function FeedbackCard({ feedback }) {
+  return (
+    <div className="glass-card p-4 bg-white/[0.02]">
+      <div className="flex justify-between items-start mb-2">
+        <FeedbackStars rating={feedback.rating} />
+        <span className="text-xs text-white/40">{new Date(feedback.createdAt).toLocaleDateString()}</span>
+      </div>
+      {feedback.comment && <p className="text-sm text-white/70 italic mt-2">"{feedback.comment}"</p>}
+      <div className="mt-2 text-xs text-white/30 text-right">Citizen: {feedback.citizenId?.substring(0,8)}...</div>
     </div>
   );
 }

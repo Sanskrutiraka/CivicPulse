@@ -40,7 +40,22 @@ public interface GrievanceRepository extends JpaRepository<Grievance, UUID> {
     
     @Query("SELECT g.category, COUNT(g) FROM Grievance g GROUP BY g.category")
     List<Object[]> countByCategory();
-    
+
     @Query("SELECT g.priority, COUNT(g) FROM Grievance g GROUP BY g.priority")
     List<Object[]> countByPriority();
+
+    @Query("SELECT COUNT(g) FROM Grievance g WHERE g.status IN :statuses")
+    long countByStatuses(@Param("statuses") List<GrievanceStatus> statuses);
+
+    @Query("SELECT COUNT(g) FROM Grievance g WHERE g.slaBreached = true")
+    long countSlaBreached();
+
+    @Query(value = "SELECT AVG(EXTRACT(EPOCH FROM (resolved_at - submitted_at)) / 86400) FROM grievances WHERE status IN ('RESOLVED', 'CLOSED') AND resolved_at IS NOT NULL", nativeQuery = true)
+    Double getAverageResolutionDays();
+
+    @Query("SELECT COUNT(g) FROM Grievance g WHERE g.status IN ('RESOLVED', 'CLOSED') AND g.slaBreached = false")
+    long countSlaMetResolutions();
+    
+    @Query("SELECT COUNT(g) FROM Grievance g WHERE g.status IN ('RESOLVED', 'CLOSED')")
+    long countTotalResolutions();
 }

@@ -33,6 +33,7 @@ public class GrievanceService {
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
     private static final double CONFIDENCE_THRESHOLD = 0.7;
+    private static final UUID SYSTEM_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000000");
 
     // ==================== CITIZEN OPERATIONS ====================
 
@@ -72,17 +73,21 @@ public class GrievanceService {
         return mapToResponse(grievance);
     }
 
+    @Transactional
     public Page<GrievanceResponse> getCitizenGrievances(String citizenId, Pageable pageable) {
-        return grievanceRepository.findByCitizenId(UUID.fromString(citizenId), pageable)
-                .map(this::mapToResponse);
+        Page<Grievance> grievances = grievanceRepository.findByCitizenId(UUID.fromString(citizenId), pageable);
+        grievances.forEach(this::checkAndUpdateSlaBreach);
+        return grievances.map(this::mapToResponse);
     }
 
+    @Transactional
     public GrievanceResponse getGrievanceById(UUID grievanceId) {
         Grievance grievance = findGrievanceOrThrow(grievanceId);
         checkAndUpdateSlaBreach(grievance);
         return mapToResponse(grievance);
     }
 
+    @Transactional
     public GrievanceResponse getGrievanceById(UUID grievanceId, String userId, String userRole) {
         Grievance grievance = findGrievanceOrThrow(grievanceId);
         
@@ -107,9 +112,11 @@ public class GrievanceService {
         return mapToResponse(grievance);
     }
 
+    @Transactional
     public Page<GrievanceResponse> getAllGrievances(Pageable pageable) {
-        return grievanceRepository.findAll(pageable)
-                .map(this::mapToResponse);
+        Page<Grievance> grievances = grievanceRepository.findAll(pageable);
+        grievances.forEach(this::checkAndUpdateSlaBreach);
+        return grievances.map(this::mapToResponse);
     }
 
     public List<GrievanceStatusHistory> getGrievanceHistory(UUID grievanceId) {
@@ -138,14 +145,18 @@ public class GrievanceService {
 
     // ==================== OFFICER OPERATIONS ====================
 
+    @Transactional
     public Page<GrievanceResponse> getOfficerGrievances(String officerId, Pageable pageable) {
-        return grievanceRepository.findByAssignedOfficerId(UUID.fromString(officerId), pageable)
-                .map(this::mapToResponse);
+        Page<Grievance> grievances = grievanceRepository.findByAssignedOfficerId(UUID.fromString(officerId), pageable);
+        grievances.forEach(this::checkAndUpdateSlaBreach);
+        return grievances.map(this::mapToResponse);
     }
 
+    @Transactional
     public Page<GrievanceResponse> getReviewQueue(Pageable pageable) {
-        return grievanceRepository.findByStatus(GrievanceStatus.PENDING_REVIEW, pageable)
-                .map(this::mapToResponse);
+        Page<Grievance> grievances = grievanceRepository.findByStatus(GrievanceStatus.PENDING_REVIEW, pageable);
+        grievances.forEach(this::checkAndUpdateSlaBreach);
+        return grievances.map(this::mapToResponse);
     }
 
     @Transactional
@@ -157,6 +168,13 @@ public class GrievanceService {
     public GrievanceResponse updateStatus(UUID grievanceId, String userId, String userRole, UpdateStatusRequest request) {
         Grievance grievance = findGrievanceOrThrow(grievanceId);
         GrievanceStatus oldStatus = grievance.getStatus();
+
+        // Mandatory comments/notes validation for Officer/Admin updates
+        if (userRole.equals("OFFICER") || userRole.equals("ADMIN")) {
+            if (request.getNotes() == null || request.getNotes().trim().isEmpty()) {
+                throw new InvalidOperationException("Notes/comments are mandatory for status updates by Officers or Admins");
+            }
+        }
 
         // RBAC status transition validations
         if (oldStatus == GrievanceStatus.REJECTED || oldStatus == GrievanceStatus.CLOSED) {
@@ -194,13 +212,21 @@ public class GrievanceService {
                 UUID.fromString(userId), request.getNotes() != null ? request.getNotes() : "Status updated to " + request.getStatus());
 
         // Publish event for status change
-        publishEvent("grievance.status-changed", grievanceId.toString(), Map.of(
+        Map<String, String> payload = new HashMap<>(Map.of(
                 "grievanceId", grievanceId.toString(),
                 "oldStatus", oldStatus.name(),
                 "newStatus", request.getStatus().name(),
                 "officerId", userId,
                 "timestamp", LocalDateTime.now().toString()
         ));
+        
+        if (request.getStatus() == GrievanceStatus.RESOLVED) {
+            payload.put("slaBreached", String.valueOf(grievance.getSlaBreached()));
+            payload.put("submittedAt", grievance.getSubmittedAt() != null ? grievance.getSubmittedAt().toString() : "");
+            payload.put("resolvedAt", grievance.getResolvedAt() != null ? grievance.getResolvedAt().toString() : "");
+        }
+        
+        publishEvent("grievance.status-changed", grievanceId.toString(), payload);
 
         log.info("Grievance {} status changed: {} -> {}", grievanceId, oldStatus, request.getStatus());
         return mapToResponse(grievance);
@@ -363,6 +389,17 @@ public class GrievanceService {
             grievance.setStatus(GrievanceStatus.AI_PROCESSING);
             grievanceRepository.save(grievance);
 
+            // Record status change to AI_PROCESSING and publish event
+            recordStatusChange(grievance.getId(), GrievanceStatus.SUBMITTED, GrievanceStatus.AI_PROCESSING,
+                    SYSTEM_USER_ID, "AI classification initiated");
+            publishEvent("grievance.status-changed", grievance.getId().toString(), Map.of(
+                    "grievanceId", grievance.getId().toString(),
+                    "oldStatus", GrievanceStatus.SUBMITTED.name(),
+                    "newStatus", GrievanceStatus.AI_PROCESSING.name(),
+                    "officerId", SYSTEM_USER_ID.toString(),
+                    "timestamp", LocalDateTime.now().toString()
+            ));
+
             // Classification
             AiServiceDto.ClassifyResponse classification = aiServiceClient
                     .classifyComplaint(grievance.getTitle(), grievance.getDescription());
@@ -404,20 +441,44 @@ public class GrievanceService {
                 grievance.setSimilarityScore(BigDecimal.valueOf(topMatch.getSimilarityScore()));
             }
 
+            GrievanceStatus nextStatus;
+            String statusNote;
             // Human-in-the-loop decision
             if (classification.getConfidence() < CONFIDENCE_THRESHOLD) {
                 grievance.setRequiresHumanReview(true);
                 grievance.setHumanReviewReason(
                         "Low AI confidence: " + String.format("%.2f", classification.getConfidence()) +
                                 " (threshold: " + CONFIDENCE_THRESHOLD + ")");
-                grievance.setStatus(GrievanceStatus.PENDING_REVIEW);
-                log.info("Grievance {} sent to human review queue (confidence: {})",
-                        grievance.getId(), classification.getConfidence());
+                nextStatus = GrievanceStatus.PENDING_REVIEW;
+                statusNote = "Sent to review queue: Low AI confidence (" + String.format("%.2f", classification.getConfidence()) + ")";
             } else {
-                grievance.setStatus(GrievanceStatus.ASSIGNED);
+                nextStatus = GrievanceStatus.ASSIGNED;
+                statusNote = "AI auto-classification and routing successful";
             }
 
+            grievance.setStatus(nextStatus);
             grievanceRepository.save(grievance);
+
+            // Record status change and publish event
+            recordStatusChange(grievance.getId(), GrievanceStatus.AI_PROCESSING, nextStatus,
+                    SYSTEM_USER_ID, statusNote);
+            publishEvent("grievance.status-changed", grievance.getId().toString(), Map.of(
+                    "grievanceId", grievance.getId().toString(),
+                    "oldStatus", GrievanceStatus.AI_PROCESSING.name(),
+                    "newStatus", nextStatus.name(),
+                    "officerId", SYSTEM_USER_ID.toString(),
+                    "timestamp", LocalDateTime.now().toString()
+            ));
+
+            // Publish category-updated event
+            publishEvent("grievance.category-updated", grievance.getId().toString(), Map.of(
+                    "grievanceId", grievance.getId().toString(),
+                    "category", grievance.getCategory() != null ? grievance.getCategory() : "",
+                    "priority", grievance.getPriority() != null ? grievance.getPriority().name() : "",
+                    "timestamp", LocalDateTime.now().toString()
+            ));
+
+            log.info("Grievance {} auto-processed: next status is {}", grievance.getId(), nextStatus);
 
         } catch (Exception e) {
             log.error("AI processing failed for grievance {}: {}", grievance.getId(), e.getMessage());
@@ -425,6 +486,17 @@ public class GrievanceService {
             grievance.setHumanReviewReason("AI processing failed: " + e.getMessage());
             grievance.setStatus(GrievanceStatus.PENDING_REVIEW);
             grievanceRepository.save(grievance);
+
+            // Record status change on error and publish event
+            recordStatusChange(grievance.getId(), GrievanceStatus.AI_PROCESSING, GrievanceStatus.PENDING_REVIEW,
+                    SYSTEM_USER_ID, "Sent to review queue: AI processing failed (" + e.getMessage() + ")");
+            publishEvent("grievance.status-changed", grievance.getId().toString(), Map.of(
+                    "grievanceId", grievance.getId().toString(),
+                    "oldStatus", GrievanceStatus.AI_PROCESSING.name(),
+                    "newStatus", GrievanceStatus.PENDING_REVIEW.name(),
+                    "officerId", SYSTEM_USER_ID.toString(),
+                    "timestamp", LocalDateTime.now().toString()
+            ));
         }
     }
 
@@ -452,6 +524,101 @@ public class GrievanceService {
 
             log.warn("SLA breached for grievance: {}", g.getId());
         }
+    }
+
+    // ==================== STATS & FEEDBACK ====================
+
+    @Transactional(readOnly = true)
+    public GrievanceStatsResponse getGrievanceStats() {
+        long total = grievanceRepository.count();
+        long submitted = grievanceRepository.countByStatuses(List.of(GrievanceStatus.SUBMITTED));
+        long aiProcessing = grievanceRepository.countByStatuses(List.of(GrievanceStatus.AI_PROCESSING));
+        long pendingReview = grievanceRepository.countByStatuses(List.of(GrievanceStatus.PENDING_REVIEW));
+        long assigned = grievanceRepository.countByStatuses(List.of(GrievanceStatus.ASSIGNED));
+        long inProgress = grievanceRepository.countByStatuses(List.of(GrievanceStatus.IN_PROGRESS));
+        long escalated = grievanceRepository.countByStatuses(List.of(GrievanceStatus.ESCALATED));
+        long resolved = grievanceRepository.countByStatuses(List.of(GrievanceStatus.RESOLVED));
+        long rejected = grievanceRepository.countByStatuses(List.of(GrievanceStatus.REJECTED));
+        long closed = grievanceRepository.countByStatuses(List.of(GrievanceStatus.CLOSED));
+        long slaBreached = grievanceRepository.countSlaBreached();
+        
+        Double avgResDays = grievanceRepository.getAverageResolutionDays();
+        if (avgResDays == null) avgResDays = 0.0;
+        
+        long totalResolutions = grievanceRepository.countTotalResolutions();
+        long slaMetResolutions = grievanceRepository.countSlaMetResolutions();
+        Double slaComplianceRate = totalResolutions > 0 ? ((double) slaMetResolutions / totalResolutions) * 100 : 0.0;
+
+        List<Object[]> categoryCounts = grievanceRepository.countByCategory();
+        Map<String, Long> byCategory = new HashMap<>();
+        for (Object[] row : categoryCounts) {
+            String cat = (String) row[0];
+            byCategory.put(cat != null && !cat.isEmpty() ? cat : "Uncategorized", (Long) row[1]);
+        }
+
+        List<Object[]> priorityCounts = grievanceRepository.countByPriority();
+        Map<String, Long> byPriority = new HashMap<>();
+        for (Object[] row : priorityCounts) {
+            Priority prio = (Priority) row[0];
+            byPriority.put(prio != null ? prio.name() : "UNKNOWN", (Long) row[1]);
+        }
+
+        Double avgFeedbackRating = feedbackRepository.findAverageRating();
+        if (avgFeedbackRating == null) avgFeedbackRating = 0.0;
+        long feedbackCount = feedbackRepository.count();
+
+        return GrievanceStatsResponse.builder()
+                .total(total)
+                .submitted(submitted)
+                .aiProcessing(aiProcessing)
+                .pendingReview(pendingReview)
+                .assigned(assigned)
+                .inProgress(inProgress)
+                .escalated(escalated)
+                .resolved(resolved)
+                .rejected(rejected)
+                .closed(closed)
+                .slaBreached(slaBreached)
+                .avgResolutionDays(avgResDays)
+                .slaComplianceRate(slaComplianceRate)
+                .avgFeedbackRating(avgFeedbackRating)
+                .feedbackCount(feedbackCount)
+                .byCategory(byCategory)
+                .byPriority(byPriority)
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<FeedbackResponse> getFeedbackByGrievance(UUID grievanceId, String userId, String userRole) {
+        Grievance grievance = findGrievanceOrThrow(grievanceId);
+        
+        // RBAC validation
+        if (userRole.equals("CITIZEN")) {
+            if (!grievance.getCitizenId().toString().equals(userId)) {
+                throw new InvalidOperationException("Access denied: You can only view feedback for your own complaints");
+            }
+        }
+        
+        return feedbackRepository.findByGrievanceId(grievanceId).stream()
+                .map(this::mapToFeedbackResponse)
+                .collect(java.util.stream.Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public Page<FeedbackResponse> getAllFeedback(Pageable pageable) {
+        return feedbackRepository.findAllByOrderByCreatedAtDesc(pageable)
+                .map(this::mapToFeedbackResponse);
+    }
+
+    private FeedbackResponse mapToFeedbackResponse(GrievanceFeedback f) {
+        return FeedbackResponse.builder()
+                .id(f.getId())
+                .grievanceId(f.getGrievanceId())
+                .citizenId(f.getCitizenId())
+                .rating(f.getRating())
+                .comment(f.getComment())
+                .createdAt(f.getCreatedAt())
+                .build();
     }
 
     // ==================== HELPERS ====================

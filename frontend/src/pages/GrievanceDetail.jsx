@@ -1,32 +1,68 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { grievanceService } from '../services/api';
+import { grievanceService, authService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { StatusBadge, PriorityBadge, ConfidenceMeter, LoadingSpinner } from '../components/Shared';
-import { Brain, Shield, Clock, MapPin, User, AlertTriangle, Star, Send, ChevronRight } from 'lucide-react';
+import { StatusBadge, PriorityBadge, ConfidenceMeter, LoadingSpinner, FeedbackCard } from '../components/Shared';
+import { Brain, Shield, Clock, MapPin, User, AlertTriangle, Star, MessageSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
+import StatusUpdateModal from '../components/StatusUpdateModal';
 
 export default function GrievanceDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const [grievance, setGrievance] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [officerNames, setOfficerNames] = useState({});
   const [loading, setLoading] = useState(true);
   const [showOverride, setShowOverride] = useState(false);
   const [overrideForm, setOverrideForm] = useState({ correctedCategory: '', correctedPriority: '', justification: '' });
   const [feedbackForm, setFeedbackForm] = useState({ rating: 5, comment: '' });
   const [showFeedback, setShowFeedback] = useState(false);
+  const [feedbacks, setFeedbacks] = useState([]);
 
-  useEffect(() => { loadGrievance(); }, [id]);
+  // Status modal state
+  const [isStatusOpen, setIsStatusOpen] = useState(false);
+  const [targetStatus, setTargetStatus] = useState('');
 
-  const loadGrievance = async () => {
+  useEffect(() => { 
+    loadGrievanceAndData(); 
+  }, [id]);
+
+  const loadGrievanceAndData = async () => {
     try {
-      const { data } = await grievanceService.getById(id);
-      setGrievance(data);
+      setLoading(true);
+      const [gRes, hRes, oRes, fRes] = await Promise.all([
+        grievanceService.getById(id),
+        grievanceService.getHistory(id).catch(() => ({ data: [] })),
+        authService.getAllOfficers().catch(() => ({ data: [] })),
+        grievanceService.getFeedback(id).catch(() => ({ data: [] }))
+      ]);
+
+      setGrievance(gRes.data);
+      setHistory(hRes.data || []);
+      setFeedbacks(fRes.data || []);
+      
+      const nameMap = {};
+      (oRes.data || []).forEach(o => {
+        nameMap[o.id] = o.fullName;
+      });
+      setOfficerNames(nameMap);
     } catch (err) {
-      toast.error('Failed to load grievance');
+      toast.error('Failed to load complaint details');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleModalUpdateSuccess = (updatedGrievance, shouldReload) => {
+    if (shouldReload) {
+      loadGrievanceAndData();
+    }
+  };
+
+  const triggerStatusUpdateModal = (status) => {
+    setTargetStatus(status);
+    setIsStatusOpen(true);
   };
 
   const handleOverride = async (e) => {
@@ -35,7 +71,7 @@ export default function GrievanceDetail() {
       await grievanceService.overrideAi(id, overrideForm);
       toast.success('AI decision overridden successfully');
       setShowOverride(false);
-      loadGrievance();
+      loadGrievanceAndData();
     } catch (err) { toast.error(err.response?.data?.message || 'Override failed'); }
   };
 
@@ -45,15 +81,8 @@ export default function GrievanceDetail() {
       await grievanceService.submitFeedback(id, feedbackForm);
       toast.success('Feedback submitted!');
       setShowFeedback(false);
+      loadGrievanceAndData();
     } catch (err) { toast.error('Feedback failed'); }
-  };
-
-  const handleStatusUpdate = async (status) => {
-    try {
-      await grievanceService.updateStatus(id, { status, notes: `Status updated to ${status}` });
-      toast.success(`Status updated to ${status}`);
-      loadGrievance();
-    } catch (err) { toast.error(err.response?.data?.message || 'Status update failed'); }
   };
 
   if (loading) return <LoadingSpinner />;
@@ -139,21 +168,21 @@ export default function GrievanceDetail() {
           {/* Officer Actions */}
           {isOfficerOrAdmin && (
             <div className="glass-card p-6">
-              <h2 className="text-lg font-semibold text-white mb-4">Officer Actions</h2>
+              <h2 className="text-lg font-semibold text-white mb-4 font-sans">Officer Actions</h2>
               <div className="flex flex-wrap gap-3">
                 {g.status === 'ASSIGNED' && (
-                  <button onClick={() => handleStatusUpdate('IN_PROGRESS')} className="btn-primary text-sm !py-2">Start Working</button>
+                  <button onClick={() => triggerStatusUpdateModal('IN_PROGRESS')} className="btn-primary text-sm !py-2 font-semibold">Start Working</button>
                 )}
                 {g.status === 'IN_PROGRESS' && (
                   <>
-                    <button onClick={() => handleStatusUpdate('RESOLVED')} className="btn-accent text-sm !py-2">Mark Resolved</button>
-                    <button onClick={() => grievanceService.escalate(id).then(() => { toast.success('Escalated'); loadGrievance(); })} className="btn-danger text-sm !py-2">Escalate</button>
+                    <button onClick={() => triggerStatusUpdateModal('RESOLVED')} className="btn-accent text-sm !py-2 font-semibold">Mark Resolved</button>
+                    <button onClick={() => triggerStatusUpdateModal('ESCALATED')} className="btn-danger text-sm !py-2 font-semibold">Escalate</button>
                   </>
                 )}
                 {g.status === 'RESOLVED' && (
-                  <button onClick={() => handleStatusUpdate('CLOSED')} className="btn-secondary text-sm !py-2">Close</button>
+                  <button onClick={() => triggerStatusUpdateModal('CLOSED')} className="btn-secondary text-sm !py-2 font-semibold">Close</button>
                 )}
-                <button onClick={() => setShowOverride(!showOverride)} className="btn-secondary text-sm !py-2">
+                <button onClick={() => setShowOverride(!showOverride)} className="btn-secondary text-sm !py-2 font-semibold">
                   <Shield size={14} className="mr-1 inline" /> Override AI
                 </button>
               </div>
@@ -242,28 +271,86 @@ export default function GrievanceDetail() {
             </div>
           )}
 
-          {/* Timeline */}
+          {/* Feedback Display */}
+          {feedbacks.length > 0 && (
+            <div className="glass-card p-5">
+              <h3 className="text-sm font-semibold text-white/60 mb-4 flex items-center gap-2 font-sans">
+                <MessageSquare size={16} /> Citizen Feedback
+              </h3>
+              <div className="space-y-3">
+                {feedbacks.map(f => <FeedbackCard key={f.id} feedback={f} />)}
+              </div>
+            </div>
+          )}
+
+          {/* Timeline & History */}
           <div className="glass-card p-5">
-            <h3 className="text-sm font-semibold text-white/60 mb-3">Timeline</h3>
-            <div className="space-y-3">
-              {[
-                { label: 'Submitted', time: g.submittedAt, active: true },
-                { label: 'AI Processed', time: g.aiCategory ? g.createdAt : null, active: !!g.aiCategory },
-                { label: 'Assigned', time: g.assignedOfficerId ? g.updatedAt : null, active: !!g.assignedOfficerId },
-                { label: 'Resolved', time: g.resolvedAt, active: !!g.resolvedAt },
-              ].map((step, i) => (
-                <div key={i} className="flex items-start gap-3">
-                  <div className={`w-2.5 h-2.5 rounded-full mt-1.5 flex-shrink-0 ${step.active ? 'bg-primary-500' : 'bg-white/10'}`} />
-                  <div>
-                    <p className={`text-sm ${step.active ? 'text-white' : 'text-white/30'}`}>{step.label}</p>
-                    {step.time && <p className="text-xs text-white/30">{new Date(step.time).toLocaleString()}</p>}
-                  </div>
-                </div>
-              ))}
+            <h3 className="text-sm font-semibold text-white/60 mb-4 font-sans">Timeline & History</h3>
+            <div className="space-y-4 max-h-[350px] overflow-y-auto pr-1">
+              {history.length === 0 ? (
+                <div className="text-xs text-white/30 italic">No status history found.</div>
+              ) : (
+                history.map((h, i) => {
+                  let changer = "System/AI";
+                  if (h.changedBy === "00000000-0000-0000-0000-000000000000") {
+                    changer = "AI System";
+                  } else if (officerNames[h.changedBy]) {
+                    changer = officerNames[h.changedBy];
+                  } else if (h.changedBy === g.citizenId) {
+                    changer = "Citizen";
+                  }
+
+                  return (
+                    <div key={h.id || i} className="flex items-start gap-3 relative">
+                      {i < history.length - 1 && (
+                        <div className="absolute left-[5px] top-[14px] bottom-[-20px] w-[1px] bg-white/10" />
+                      )}
+                      
+                      <div className="w-2.5 h-2.5 rounded-full mt-1.5 flex-shrink-0 bg-primary-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-white font-mono uppercase tracking-wider">
+                          {h.newStatus?.replace(/_/g, ' ')}
+                        </p>
+                        {h.oldStatus && (
+                          <p className="text-[10px] text-white/40">
+                            from {h.oldStatus?.replace(/_/g, ' ')}
+                          </p>
+                        )}
+                        <p className="text-[10px] text-white/60 font-sans mt-0.5">
+                          By: <span className="text-primary-400 font-medium">{changer}</span>
+                        </p>
+                        {h.notes && (
+                          <p className="text-xs text-white/50 bg-white/[0.02] border border-white/5 p-1.5 rounded-md mt-1 italic leading-snug whitespace-pre-wrap">
+                            "{h.notes}"
+                          </p>
+                        )}
+                        <p className="text-[9px] text-white/30 font-sans mt-1">
+                          {new Date(h.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
       </div>
+
+      {/* Status Update Modal */}
+      {isStatusOpen && (
+        <StatusUpdateModal
+          isOpen={isStatusOpen}
+          onClose={() => {
+            setIsStatusOpen(false);
+            setTargetStatus('');
+          }}
+          grievance={g}
+          userRole={user?.role}
+          onUpdateSuccess={handleModalUpdateSuccess}
+          initialStatus={targetStatus}
+        />
+      )}
     </div>
   );
 }

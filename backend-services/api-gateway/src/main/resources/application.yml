@@ -54,7 +54,7 @@ spring:
       port: 6379
 
 jwt:
-  secret: civicpulse-super-secret-key-that-is-at-least-256-bits-long-for-hs256
+  secret: ${JWT_SECRET:change_me_local_jwt_secret_at_least_32_chars}
 
 management:
   endpoints:

@@ -5,9 +5,9 @@ spring:
   application:
     name: audit-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/civicpulse_audit
-    username: civicpulse
-    password: civicpulse_secret
+    url: ${AUDIT_DB_URL:jdbc:postgresql://localhost:5432/civicpulse_audit}
+    username: ${DB_USERNAME:civicpulse}
+    password: ${DB_PASSWORD:change_me_local_db}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:

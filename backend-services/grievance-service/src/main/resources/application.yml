@@ -5,9 +5,9 @@ spring:
   application:
     name: grievance-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/civicpulse_grievances
-    username: civicpulse
-    password: civicpulse_secret
+    url: ${GRIEVANCE_DB_URL:jdbc:postgresql://localhost:5432/civicpulse_grievances}
+    username: ${DB_USERNAME:civicpulse}
+    password: ${DB_PASSWORD:change_me_local_db}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -25,7 +25,7 @@ spring:
     bootstrap-servers: localhost:9092
 
 jwt:
-  secret: civicpulse-super-secret-key-that-is-at-least-256-bits-long-for-hs256
+  secret: ${JWT_SECRET:change_me_local_jwt_secret_at_least_32_chars}
 
 ai-service:
   url: http://localhost:8090

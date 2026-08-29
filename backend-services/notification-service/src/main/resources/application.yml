@@ -14,10 +14,10 @@ spring:
       properties:
         spring.json.trusted.packages: "*"
   mail:
-    host: smtp.gmail.com
-    port: 587
-    username: ${MAIL_USERNAME:civicpulse@example.com}
-    password: ${MAIL_PASSWORD:changeme}
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:your_email@example.com}
+    password: ${MAIL_PASSWORD:change_me_local_mail_password}
     properties:
       mail:
         smtp:
@@ -30,6 +30,9 @@ management:
     web:
       exposure:
         include: health,info
+  health:
+    mail:
+      enabled: false
 
 logging:
   level:

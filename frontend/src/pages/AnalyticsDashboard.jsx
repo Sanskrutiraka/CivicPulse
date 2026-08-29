@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { analyticsService } from '../services/api';
+import { api } from '../services/api';
 import { LoadingSpinner, StatCard } from '../components/Shared';
-import { BarChart3, TrendingUp, Clock, CheckCircle, AlertTriangle, Brain, Shield } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
+import { BarChart3, TrendingUp, Clock, CheckCircle, AlertTriangle, Brain, Shield, Star } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
 import toast from 'react-hot-toast';
 
 const COLORS = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#8b5cf6', '#ec4899', '#14b8a6'];
@@ -15,18 +15,10 @@ export default function AnalyticsDashboard() {
 
   const loadMetrics = async () => {
     try {
-      const { data } = await analyticsService.getDashboard();
+      const { data } = await api.get('/analytics/dashboard');
       setMetrics(data);
     } catch {
-      // Use mock data if service unavailable
-      setMetrics({
-        totalGrievances: 156, pendingGrievances: 42, resolvedGrievances: 98,
-        escalatedGrievances: 16, pendingReview: 8, averageResolutionTimeHours: 36.5,
-        slaComplianceRate: 87.3, aiOverrideCount: 12,
-        grievancesByCategory: { 'Roads & Infrastructure': 45, 'Water Supply': 32, 'Electricity': 28, 'Sanitation': 22, 'Public Safety': 18, 'Other': 11 },
-        grievancesByPriority: { LOW: 30, MEDIUM: 65, HIGH: 42, CRITICAL: 19 },
-        dailyTrend: Array.from({length:14}, (_, i) => ({ date: `May ${i+1}`, count: Math.floor(Math.random()*15)+3 })),
-      });
+      toast.error("Failed to load metrics");
     } finally { setLoading(false); }
   };
 
@@ -34,7 +26,7 @@ export default function AnalyticsDashboard() {
   if (!metrics) return null;
 
   const categoryData = Object.entries(metrics.grievancesByCategory || {}).map(([name, value]) => ({ name: name.length > 15 ? name.slice(0,15)+'...' : name, value }));
-  const priorityData = Object.entries(metrics.grievancesByPriority || {}).map(([name, value]) => ({ name, value }));
+  const priorityData = Object.entries(metrics.grievancesByPriority || {}).map(([name, value]) => ({ name: name.toUpperCase(), value }));
   const trendData = metrics.dailyTrend || [];
 
   return (
@@ -49,31 +41,45 @@ export default function AnalyticsDashboard() {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard icon={TrendingUp} label="Total Grievances" value={metrics.totalGrievances} color="primary" />
-        <StatCard icon={Clock} label="Pending" value={metrics.pendingGrievances} color="amber" />
+        <StatCard icon={Clock} label="Open/Pending" value={metrics.openGrievances} color="amber" />
         <StatCard icon={CheckCircle} label="Resolved" value={metrics.resolvedGrievances} color="green" />
         <StatCard icon={AlertTriangle} label="Escalated" value={metrics.escalatedGrievances} color="red" />
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon={Clock} label="Avg Resolution" value={`${metrics.averageResolutionTimeHours?.toFixed(1) || 0}h`} color="cyan" />
+        <StatCard icon={Clock} label="Avg Resolution" value={`${metrics.averageResolutionDays?.toFixed(1) || 0}d`} color="cyan" />
         <StatCard icon={Shield} label="SLA Compliance" value={`${metrics.slaComplianceRate?.toFixed(1) || 0}%`} color="green" />
-        <StatCard icon={Brain} label="AI Overrides" value={metrics.aiOverrideCount} color="purple" />
-        <StatCard icon={AlertTriangle} label="Pending Review" value={metrics.pendingReview} color="amber" />
+        <StatCard icon={Star} label="Avg Feedback" value={`${metrics.avgFeedbackRating?.toFixed(1) || 0}/5`} color="purple" />
+        <StatCard icon={AlertTriangle} label="SLA Breaches" value={metrics.slaBreachCount} color="red" />
       </div>
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Trend Chart */}
+        {/* Trend Chart (Area) */}
         <div className="glass-card p-6">
           <h3 className="text-lg font-semibold text-white mb-4">Daily Submissions</h3>
           <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={trendData}>
+            <AreaChart data={trendData}>
+              <defs>
+                <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.4}/>
+                  <stop offset="95%" stopColor="#6366f1" stopOpacity={0}/>
+                </linearGradient>
+              </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-              <XAxis dataKey="date" tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} />
+              <XAxis dataKey="date" tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} tickFormatter={(str) => {
+                try {
+                  const d = new Date(str);
+                  if (isNaN(d.getTime())) return str;
+                  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+                } catch {
+                  return str;
+                }
+              }} />
               <YAxis tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} />
               <Tooltip contentStyle={{ background: '#1e293b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, color: '#fff' }} />
-              <Line type="monotone" dataKey="count" stroke="#6366f1" strokeWidth={2} dot={{ fill: '#6366f1', r: 3 }} />
-            </LineChart>
+              <Area type="monotone" dataKey="count" stroke="#6366f1" strokeWidth={3} fillOpacity={1} fill="url(#colorCount)" />
+            </AreaChart>
           </ResponsiveContainer>
         </div>
 
@@ -98,10 +104,11 @@ export default function AnalyticsDashboard() {
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
               <XAxis dataKey="name" tick={{ fill: 'rgba(255,255,255,0.5)', fontSize: 12 }} />
               <YAxis tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} />
-              <Tooltip contentStyle={{ background: '#1e293b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, color: '#fff' }} />
+              <Tooltip cursor={{ fill: 'rgba(255,255,255,0.05)' }} contentStyle={{ background: '#1e293b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, color: '#fff' }} />
               <Bar dataKey="value" radius={[8, 8, 0, 0]}>
                 {priorityData.map((entry, i) => {
-                  const c = entry.name === 'CRITICAL' ? '#ef4444' : entry.name === 'HIGH' ? '#f59e0b' : entry.name === 'MEDIUM' ? '#eab308' : '#22c55e';
+                  const p = entry.name;
+                  const c = p === 'CRITICAL' ? '#ef4444' : p === 'HIGH' ? '#f59e0b' : p === 'MEDIUM' ? '#eab308' : '#22c55e';
                   return <Cell key={i} fill={c} />;
                 })}
               </Bar>

@@ -64,9 +64,10 @@
   .status-submitted { @apply badge bg-blue-500/20 text-blue-400; }
   .status-ai_processing { @apply badge bg-purple-500/20 text-purple-400 animate-pulse-soft; }
   .status-pending_review { @apply badge bg-amber-500/20 text-amber-400; }
+  .status-under_review { @apply badge bg-amber-500/20 text-amber-400; }
   .status-assigned { @apply badge bg-cyan-500/20 text-cyan-400; }
-  .status-in_progress { @apply badge bg-indigo-500/20 text-indigo-400; }
-  .status-escalated { @apply badge bg-red-500/20 text-red-400; }
+  .status-in_progress { @apply badge bg-yellow-500/20 text-yellow-400; }
+  .status-escalated { @apply badge bg-red-600/30 text-red-500 border border-red-500/40; }
   .status-resolved { @apply badge bg-green-500/20 text-green-400; }
   .status-closed { @apply badge bg-gray-500/20 text-gray-400; }
   .status-reopened { @apply badge bg-orange-500/20 text-orange-400; }

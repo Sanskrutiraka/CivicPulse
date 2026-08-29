@@ -2,7 +2,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 
 // Base API client — proxied through Vite to API Gateway
-const api = axios.create({
+export const api = axios.create({
   baseURL: '/api',
   headers: { 'Content-Type': 'application/json' },
   timeout: 30000,
@@ -59,6 +59,9 @@ export const grievanceService = {
   createDepartment: (data) => api.post('/departments', data),
   updateSla: (id, slaHours) => api.put(`/departments/${id}/sla`, { slaHours }),
   getHistory: (id) => api.get(`/grievances/${id}/history`),
+  getStats: () => api.get('/grievances/stats'),
+  getFeedback: (id) => api.get(`/grievances/${id}/feedback`),
+  getAllFeedback: (page = 0, size = 20) => api.get(`/grievances/feedback/all?page=${page}&size=${size}`),
 };
 
 // ==================== AI APIs ====================

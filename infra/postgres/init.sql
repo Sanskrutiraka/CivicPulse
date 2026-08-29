@@ -50,13 +50,16 @@ CREATE TABLE IF NOT EXISTS grievances (
     title VARCHAR(500) NOT NULL,
     description TEXT NOT NULL,
     category VARCHAR(100),
-    status VARCHAR(50) DEFAULT 'SUBMITTED',
-    priority VARCHAR(20) DEFAULT 'MEDIUM',
+    status VARCHAR(50) DEFAULT 'SUBMITTED' CHECK (status IN (
+        'SUBMITTED', 'AI_PROCESSING', 'PENDING_REVIEW', 'ASSIGNED',
+        'IN_PROGRESS', 'ESCALATED', 'RESOLVED', 'REOPENED', 'REJECTED', 'CLOSED'
+    )),
+    priority VARCHAR(20) DEFAULT 'MEDIUM' CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
     department_id UUID REFERENCES departments(id),
     assigned_officer_id UUID,
     ai_category VARCHAR(100),
     ai_confidence DECIMAL(5,4),
-    ai_priority VARCHAR(20),
+    ai_priority VARCHAR(20) CHECK (ai_priority IS NULL OR ai_priority IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
     ai_priority_score DECIMAL(5,4),
     ai_keywords TEXT,
     ai_explanation TEXT,
@@ -85,8 +88,14 @@ CREATE INDEX IF NOT EXISTS idx_grievances_officer ON grievances(assigned_officer
 CREATE TABLE IF NOT EXISTS grievance_status_history (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grievance_id UUID REFERENCES grievances(id),
-    old_status VARCHAR(50),
-    new_status VARCHAR(50) NOT NULL,
+    old_status VARCHAR(50) CHECK (old_status IS NULL OR old_status IN (
+        'SUBMITTED', 'AI_PROCESSING', 'PENDING_REVIEW', 'ASSIGNED',
+        'IN_PROGRESS', 'ESCALATED', 'RESOLVED', 'REOPENED', 'REJECTED', 'CLOSED'
+    )),
+    new_status VARCHAR(50) NOT NULL CHECK (new_status IN (
+        'SUBMITTED', 'AI_PROCESSING', 'PENDING_REVIEW', 'ASSIGNED',
+        'IN_PROGRESS', 'ESCALATED', 'RESOLVED', 'REOPENED', 'REJECTED', 'CLOSED'
+    )),
     changed_by UUID NOT NULL,
     notes TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

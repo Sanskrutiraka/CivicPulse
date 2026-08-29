@@ -7,9 +7,9 @@ services:
     image: postgres:15-alpine
     container_name: civicpulse-postgres
     environment:
-      POSTGRES_USER: civicpulse
-      POSTGRES_PASSWORD: civicpulse_secret
-      POSTGRES_DB: civicpulse_users
+      POSTGRES_USER: ${POSTGRES_USER:-civicpulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-civicpulse_users}
     ports:
       - "5432:5432"
     volumes:

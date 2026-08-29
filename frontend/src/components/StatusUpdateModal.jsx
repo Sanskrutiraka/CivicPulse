@@ -39,10 +39,10 @@ export function getTransitions(status, role) {
   return [];
 }
 
-export default function StatusUpdateModal({ isOpen, onClose, grievance, userRole, onUpdateSuccess }) {
+export default function StatusUpdateModal({ isOpen, onClose, grievance, userRole, onUpdateSuccess, initialStatus = '' }) {
   if (!isOpen || !grievance) return null;
 
-  const [newStatus, setNewStatus] = useState('');
+  const [newStatus, setNewStatus] = useState(initialStatus || '');
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -52,6 +52,12 @@ export default function StatusUpdateModal({ isOpen, onClose, grievance, userRole
     e.preventDefault();
     if (!newStatus) {
       toast.error('Please select a new status');
+      return;
+    }
+
+    const isOfficerOrAdmin = userRole === 'OFFICER' || userRole === 'ADMIN';
+    if (isOfficerOrAdmin && !notes.trim()) {
+      toast.error('Notes/comments are mandatory for Officers and Admins');
       return;
     }
 
@@ -68,7 +74,7 @@ export default function StatusUpdateModal({ isOpen, onClose, grievance, userRole
 
       await grievanceService.updateStatus(grievance.id, {
         status: newStatus,
-        notes: notes.trim() || `Status updated to ${newStatus}`
+        notes: notes.trim()
       });
 
       toast.success(`Grievance status updated to ${newStatus}`);
@@ -96,7 +102,7 @@ export default function StatusUpdateModal({ isOpen, onClose, grievance, userRole
             <ShieldCheck className="text-primary-400" size={20} />
             <h3 className="text-lg font-bold text-white">Update Grievance Status</h3>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5 transition-colors">
+          <button onClick={onClose} className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5 transition-colors" disabled={loading}>
             <X size={16} />
           </button>
         </div>
@@ -138,15 +144,16 @@ export default function StatusUpdateModal({ isOpen, onClose, grievance, userRole
 
             <div>
               <label className="input-label text-xs flex items-center gap-1">
-                <MessageSquare size={12} /> Notes / Comments
+                <MessageSquare size={12} /> Notes / Comments {(userRole === 'OFFICER' || userRole === 'ADMIN') && <span className="text-red-400">* (required)</span>}
               </label>
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Explain the reason for this status update..."
+                placeholder={userRole === 'OFFICER' || userRole === 'ADMIN' ? "Explain the reason for this status update (mandatory)..." : "Explain the reason for this status update..."}
                 className="input-field text-sm min-h-[100px] resize-none"
                 maxLength={1000}
                 disabled={loading}
+                required={userRole === 'OFFICER' || userRole === 'ADMIN'}
               />
             </div>
 

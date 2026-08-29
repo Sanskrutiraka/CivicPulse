@@ -72,6 +72,26 @@ public class GrievanceController {
         return ResponseEntity.ok(grievanceService.submitFeedback(id, auth.getName(), request));
     }
 
+    @GetMapping("/{id}/feedback")
+    @PreAuthorize("hasAnyRole('CITIZEN', 'OFFICER', 'ADMIN')")
+    public ResponseEntity<java.util.List<FeedbackResponse>> getFeedbackByGrievance(
+            @PathVariable UUID id,
+            Authentication auth) {
+        String userRole = auth.getAuthorities().iterator().next().getAuthority().replace("ROLE_", "");
+        return ResponseEntity.ok(grievanceService.getFeedbackByGrievance(id, auth.getName(), userRole));
+    }
+
+    @GetMapping("/feedback/all")
+    @PreAuthorize("hasAnyRole('OFFICER', 'ADMIN')")
+    public ResponseEntity<Page<FeedbackResponse>> getAllFeedback(@PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(grievanceService.getAllFeedback(pageable));
+    }
+
+    @GetMapping("/stats")
+    public ResponseEntity<GrievanceStatsResponse> getStats() {
+        return ResponseEntity.ok(grievanceService.getGrievanceStats());
+    }
+
     // ===== OFFICER ENDPOINTS =====
 
     @GetMapping("/review-queue")
