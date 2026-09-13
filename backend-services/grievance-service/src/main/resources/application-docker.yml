@@ -1,0 +1,20 @@
+server:
+  port: 8082
+
+spring:
+  datasource:
+    url: ${GRIEVANCE_DB_URL:jdbc:postgresql://postgres:5432/civicpulse_grievances}
+    username: ${DB_USERNAME:civicpulse}
+    password: ${DB_PASSWORD:change_me_production_db_password!}
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:29092}
+
+jwt:
+  secret: ${JWT_SECRET:change_me_production_jwt_secret_min_32_chars_long!}
+
+ai-service:
+  url: ${AI_SERVICE_URL:http://ai-service:8090}

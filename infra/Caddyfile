@@ -1,0 +1,19 @@
+# CivicPulse+ Production Caddy Reverse Proxy & Automatic SSL Configuration
+# If DOMAIN_NAME is set to a real domain (e.g., civicpulse.duckdns.org), Caddy automatically provisions TLS certificates.
+# If DOMAIN_NAME is localhost or :80, it serves standard HTTP.
+
+{$DOMAIN_NAME::80} {
+    # Reverse proxy to the React Frontend (Nginx container)
+    reverse_proxy frontend:3000
+
+    # Compression
+    encode gzip zstd
+
+    # Production security headers
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options SAMEORIGIN
+        Referrer-Policy strict-origin-when-cross-origin
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    }
+}

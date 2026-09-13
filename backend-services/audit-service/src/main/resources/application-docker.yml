@@ -1,0 +1,10 @@
+server:
+  port: 8084
+
+spring:
+  datasource:
+    url: ${AUDIT_DB_URL:jdbc:postgresql://postgres:5432/civicpulse_audit}
+    username: ${DB_USERNAME:civicpulse}
+    password: ${DB_PASSWORD:change_me_production_db_password!}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:29092}

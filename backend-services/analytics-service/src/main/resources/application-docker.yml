@@ -1,0 +1,14 @@
+server:
+  port: 8085
+
+spring:
+  datasource:
+    url: ${ANALYTICS_DB_URL:jdbc:postgresql://postgres:5432/civicpulse_analytics}
+    username: ${DB_USERNAME:civicpulse}
+    password: ${DB_PASSWORD:change_me_production_db_password!}
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:29092}

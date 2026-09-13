@@ -1,0 +1,258 @@
+version: '3.8'
+
+services:
+  # ==================== DATA & INFRASTRUCTURE LAYER ====================
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: civicpulse-postgres-prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-civicpulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_production_db_password!}
+      POSTGRES_DB: ${POSTGRES_DB:-civicpulse_users}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-civicpulse}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - civicpulse-prod-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: civicpulse-redis-prod
+    restart: unless-stopped
+    volumes:
+      - redis_prod_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - civicpulse-prod-network
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: civicpulse-zookeeper-prod
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - civicpulse-prod-network
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: civicpulse-kafka-prod
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:29092", "--list"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - civicpulse-prod-network
+
+  # ==================== AI SERVICE (FASTAPI & TRANSFORMERS) ====================
+
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: civicpulse-ai-service-prod
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+    networks:
+      - civicpulse-prod-network
+
+  # ==================== SPRING BOOT MICROSERVICES ====================
+
+  user-service:
+    build:
+      context: ./backend-services
+      dockerfile: user-service/Dockerfile
+    container_name: civicpulse-user-service-prod
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      USER_DB_URL: jdbc:postgresql://postgres:5432/civicpulse_users
+      DB_USERNAME: ${POSTGRES_USER:-civicpulse}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-change_me_production_db_password!}
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      JWT_SECRET: ${JWT_SECRET:-change_me_production_jwt_secret_min_32_chars_long!}
+    networks:
+      - civicpulse-prod-network
+
+  grievance-service:
+    build:
+      context: ./backend-services
+      dockerfile: grievance-service/Dockerfile
+    container_name: civicpulse-grievance-service-prod
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      ai-service:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      GRIEVANCE_DB_URL: jdbc:postgresql://postgres:5432/civicpulse_grievances
+      DB_USERNAME: ${POSTGRES_USER:-civicpulse}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-change_me_production_db_password!}
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AI_SERVICE_URL: http://ai-service:8090
+      JWT_SECRET: ${JWT_SECRET:-change_me_production_jwt_secret_min_32_chars_long!}
+    networks:
+      - civicpulse-prod-network
+
+  analytics-service:
+    build:
+      context: ./backend-services
+      dockerfile: analytics-service/Dockerfile
+    container_name: civicpulse-analytics-service-prod
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      ANALYTICS_DB_URL: jdbc:postgresql://postgres:5432/civicpulse_analytics
+      DB_USERNAME: ${POSTGRES_USER:-civicpulse}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-change_me_production_db_password!}
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    networks:
+      - civicpulse-prod-network
+
+  audit-service:
+    build:
+      context: ./backend-services
+      dockerfile: audit-service/Dockerfile
+    container_name: civicpulse-audit-service-prod
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      AUDIT_DB_URL: jdbc:postgresql://postgres:5432/civicpulse_audit
+      DB_USERNAME: ${POSTGRES_USER:-civicpulse}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-change_me_production_db_password!}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    networks:
+      - civicpulse-prod-network
+
+  notification-service:
+    build:
+      context: ./backend-services
+      dockerfile: notification-service/Dockerfile
+    container_name: civicpulse-notification-service-prod
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    networks:
+      - civicpulse-prod-network
+
+  # ==================== API GATEWAY ====================
+
+  api-gateway:
+    build:
+      context: ./backend-services
+      dockerfile: api-gateway/Dockerfile
+    container_name: civicpulse-api-gateway-prod
+    restart: unless-stopped
+    depends_on:
+      - user-service
+      - grievance-service
+      - ai-service
+      - analytics-service
+      - audit-service
+      - redis
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      REDIS_HOST: redis
+      JWT_SECRET: ${JWT_SECRET:-change_me_production_jwt_secret_min_32_chars_long!}
+    networks:
+      - civicpulse-prod-network
+
+  # ==================== FRONTEND (REACT + NGINX) ====================
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: civicpulse-frontend-prod
+    restart: unless-stopped
+    depends_on:
+      - api-gateway
+    networks:
+      - civicpulse-prod-network
+
+  # ==================== REVERSE PROXY & AUTO-SSL (CADDY) ====================
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: civicpulse-caddy-prod
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:-:80}
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_prod_data:/data
+      - caddy_prod_config:/config
+    depends_on:
+      - frontend
+    networks:
+      - civicpulse-prod-network
+
+volumes:
+  postgres_prod_data:
+  redis_prod_data:
+  caddy_prod_data:
+  caddy_prod_config:
+
+networks:
+  civicpulse-prod-network:
+    driver: bridge
